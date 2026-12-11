@@ -80,8 +80,19 @@ const ANDROID_PAKET = 'com.firsatci299'
 /** Play App Signing sertifikası (mağazadan inen uygulamanın imzası) — yükleme anahtarı DEĞİL. */
 const ANDROID_SHA256 =
   'FB:E6:20:D6:4A:F6:8B:36:F4:44:B8:A4:86:92:21:F0:82:91:59:29:10:0F:94:18:F8:B2:0E:07:41:0C:D2:24'
-/** Uygulamaya açılan tek yol öneki (AASA + Android intent filtresi + 404.html aynı). */
+/** Uygulamaya açılan yollar (D14 MG-DB-8 / MG-DB-9): `/esnaf/*` (D29 §3.7) ve `/kampanyalar`
+ *  (MG-DB-1; AASA'da `?` koşulu yok → sorgu dizesi ne olursa olsun eşleşir, `?sektor=<kod>` dahil).
+ *  Öteki yollar (`/`, `/gizlilik/` …) tarayıcıda kalır. */
 const ESNAF_YOL_ONEKI = '/esnaf/*'
+const KAMPANYA_YOLU = '/kampanyalar'
+const UYGULAMA_YOLLARI = [ESNAF_YOL_ONEKI, KAMPANYA_YOLU]
+
+/** MG-DB-10 sayfasındaki mağaza bağlantıları (D14 §3.9.3 — adresler spec'ten aynen). */
+const KAMPANYA_APP_STORE = 'https://apps.apple.com/app/id6759678548'
+const KAMPANYA_GOOGLE_PLAY = `https://play.google.com/store/apps/details?id=${ANDROID_PAKET}`
+const KAMPANYA_BASLIK = 'Fırsatçı'
+const KAMPANYA_ACIKLAMA = 'Kategorideki banka ve mağaza kampanyalarını Fırsatçı uygulamasında gör.'
+const KAMPANYA_DOSYASI = 'kampanyalar.html'
 
 /** IAB app-ads.txt (https://firsatci.app/app-ads.txt) — AdMob yayıncı hesabı doğrulaması.
  *  Dosya TEK satırdır; başka satır eklenmez. Düz metin olarak sunulur. */
@@ -283,7 +294,7 @@ function menuHtml (etkin) {
 }
 
 function belge (sayfa, govde) {
-  const adres = KOK_ADRES + '/' + (sayfa.yol ? sayfa.yol + '/' : '')
+  const adres = sayfa.canonical ?? KOK_ADRES + '/' + (sayfa.yol ? sayfa.yol + '/' : '')
   const robots = NOINDEX ? '\n  <meta name="robots" content="noindex, nofollow">' : ''
   const bant = (TASLAK && sayfa.hukuki)
     ? '<p class="taslak-bandi" role="note">'
@@ -483,16 +494,71 @@ ${betik.trimEnd()}
 `
 }
 
-/** iOS evrensel bağlantı ilişkilendirmesi. Uzantısız dosya, yalnız /esnaf/*. */
+/** iOS evrensel bağlantı ilişkilendirmesi. Uzantısız dosya, yalnız UYGULAMA_YOLLARI. */
 function aasaJson () {
   return JSON.stringify({
     applinks: {
       details: [{
         appIDs: [`${IOS_TAKIM_KIMLIGI}.${IOS_PAKET}`],
-        components: [{ '/': ESNAF_YOL_ONEKI }],
+        components: UYGULAMA_YOLLARI.map((yol) => ({ '/': yol })),
       }],
     },
   }, null, 2) + '\n'
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// /kampanyalar — uygulama yokken açılan sayfa (D14 MG-DB-10, MG-WEB-3)
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// Uygulama yüklüyse iOS / Android bu adresi uygulamaya verir; yüklü değilse (ya da uygulama içi
+// tarayıcı bağlantıyı uygulamaya geçirmezse) kullanıcı bu sayfayı görür. Kampanya listelemez,
+// sunucuya sormaz, çerez / betik yok; `?sektor=<kod>` ne olursa olsun aynı dosya.
+// `kampanyalar.html` (dizin değil): MG-WEB-3 "başka adrese yönlendirmez" der. Pages dizin adresini
+// (`/kampanyalar/index.html`) `/kampanyalar/`'ya 301 ile yönlendirir; `kampanyalar.html` ise `/kampanyalar`
+// adresinde doğrudan sunulur. (Pages davranışı — yayın sonrası `curl -sI` ile ölçülür, README.)
+
+function kampanyaGovde () {
+  return `<div class="tanitim">
+<h1>${kacir(KAMPANYA_BASLIK)}</h1>
+<p>${kacir(KAMPANYA_ACIKLAMA)}</p>
+<ul class="magazalar">
+<li><a class="magaza" href="${kacirNitelik(KAMPANYA_GOOGLE_PLAY)}"><span class="magaza-ad">Google Play</span></a></li>
+<li><a class="magaza" href="${kacirNitelik(KAMPANYA_APP_STORE)}"><span class="magaza-ad">App Store</span></a></li>
+</ul>
+</div>`
+}
+
+function kampanyaBelge () {
+  return belge({
+    canonical: KOK_ADRES + KAMPANYA_YOLU,
+    baslik: 'Fırsatçı — kategorideki kampanyalar',
+    aciklama: KAMPANYA_ACIKLAMA,
+    hukuki: false,
+  }, kampanyaGovde())
+}
+
+/** Sayfanın sözleşmesini ÜRETİLEN dosyadan ölçer (MG-WEB-3). */
+function kampanyaKontrolu (cikti, sayfaHtml) {
+  const hatalar = []
+  const yol = join(cikti, KAMPANYA_DOSYASI)
+  if (!existsSync(yol)) return [`${KAMPANYA_DOSYASI}: docs/ köküne yazılmamış`]
+  const html = readFileSync(yol, 'utf8')
+  if (html !== sayfaHtml) hatalar.push(`${KAMPANYA_DOSYASI}: içerik üretimle uyuşmuyor`)
+  if (existsSync(join(cikti, 'kampanyalar'))) {
+    hatalar.push('docs/kampanyalar/ dizini var — /kampanyalar adresi /kampanyalar/ adresine yönlenirdi')
+  }
+  const hrefler = [...html.matchAll(/\shref="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'))
+  for (const beklenen of [KAMPANYA_APP_STORE, KAMPANYA_GOOGLE_PLAY]) {
+    if (!hrefler.includes(beklenen)) hatalar.push(`${KAMPANYA_DOSYASI}: mağaza bağlantısı yok → ${beklenen}`)
+  }
+  if (/<script|<form|<iframe|<img|<link[^>]*rel="(?:preload|prefetch|preconnect)"/i.test(html)) {
+    hatalar.push(`${KAMPANYA_DOSYASI}: betik/form/dış kaynak var (çerez ve izleme olmaz)`)
+  }
+  if (/http-equiv="refresh"|location\s*[.=]/i.test(html)) {
+    hatalar.push(`${KAMPANYA_DOSYASI}: yönlendirme var`)
+  }
+  if (/sektor/i.test(html)) hatalar.push(`${KAMPANYA_DOSYASI}: sayfa kategoriye bağlı olmamalı (sektor geçiyor)`)
+  return hatalar
 }
 
 /** Android uygulama bağlantısı doğrulaması. */
@@ -562,8 +628,9 @@ function esnafKontrolu (cikti, digerSayfalar, betik) {
     if (d.length !== 1 || d[0].appIDs.join() !== `${IOS_TAKIM_KIMLIGI}.${IOS_PAKET}`) {
       hatalar.push('AASA: appIDs beklenen değil')
     }
-    if (d[0].components.length !== 1 || d[0].components[0]['/'] !== ESNAF_YOL_ONEKI) {
-      hatalar.push(`AASA: yol yalnız ${ESNAF_YOL_ONEKI} olmalı`)
+    const yollar = d[0].components.map((k) => k['/'])
+    if (yollar.join() !== UYGULAMA_YOLLARI.join() || d[0].components.some((k) => Object.keys(k).join() !== '/')) {
+      hatalar.push(`AASA: yollar yalnız ${UYGULAMA_YOLLARI.join(' + ')} olmalı (sorgu koşulu yok)`)
     }
     if (oku('.well-known/apple-app-site-association') !== asil.aasa) hatalar.push('AASA: içerik üretimle uyuşmuyor')
   } catch (e) { hatalar.push(`AASA: geçerli JSON değil (${e.message})`) }
@@ -807,12 +874,22 @@ function derle () {
   yaz(join(CIKTI, '.well-known', 'apple-app-site-association'), aasaJson())
   yaz(join(CIKTI, '.well-known', 'assetlinks.json'), assetlinksJson())
   uretilen.push('docs/404.html   ←  assets/esnaf.js   →  /esnaf/<kod> (ve bilinmeyen her yol)')
-  uretilen.push('docs/.well-known/apple-app-site-association   →  iOS, yalnız /esnaf/*')
+  uretilen.push(`docs/.well-known/apple-app-site-association   →  iOS, yalnız ${UYGULAMA_YOLLARI.join(' + ')}`)
   uretilen.push('docs/.well-known/assetlinks.json   →  Android')
   sayfalar.push({ adres: '/404.html', html: esnafHtml })
   const esnafMobil = mobilKontrolu('404.html', esnafHtml)
   hatalar.push(...esnafMobil.hatalar)
   olcumler.push(['404.html', esnafMobil.enUzun])
+
+  // ── /kampanyalar: uygulama yokken açılan sayfa (MG-DB-10) ──
+  const kampanyaHtml = kampanyaBelge()
+  yaz(join(CIKTI, KAMPANYA_DOSYASI), kampanyaHtml)
+  uretilen.push(`docs/${KAMPANYA_DOSYASI}   →  ${KAMPANYA_YOLU} (sorgu ne olursa olsun aynı sayfa; yönlendirmesiz)`)
+  sayfalar.push({ adres: KAMPANYA_YOLU, html: kampanyaHtml })
+  const kampanyaMobil = mobilKontrolu(KAMPANYA_DOSYASI, kampanyaHtml)
+  hatalar.push(...kampanyaMobil.hatalar)
+  olcumler.push([KAMPANYA_DOSYASI, kampanyaMobil.enUzun])
+  if (kampanyaHtml.includes('<!--')) hatalar.push(`${KAMPANYA_DOSYASI}: HTML yorumu çıktıya sızmış`)
 
   yaz(join(CIKTI, 'app-ads.txt'), appAdsMetni())
   uretilen.push('docs/app-ads.txt   →  /app-ads.txt (AdMob; tek satır, düz metin)')
@@ -823,6 +900,7 @@ function derle () {
   hatalar.push(...bagKontrolu(sayfalar))
   hatalar.push(...esnafKontrolu(CIKTI, digerSayfalar, betik))
   hatalar.push(...appAdsKontrolu(CIKTI))
+  hatalar.push(...kampanyaKontrolu(CIKTI, kampanyaHtml))
 
   // ── rapor ────────────────────────────────────────────────────────────────
   console.log(`kaynak : ${KAYNAK}`)
@@ -841,8 +919,10 @@ function derle () {
   console.log(`bağlantılar    : ${bagSayi} site içi bağlantı ve çıpa hedefi doğrulandı`)
   console.log('esnaf sayfası  : 404.html noindex · hiçbir sayfadan bağlantı yok · site haritası/robots yok ·')
   console.log('                 betikte çerez/depolama/ağ çağrısı yok · AASA ve assetlinks geçerli JSON,')
-  console.log(`                 yol yalnız ${ESNAF_YOL_ONEKI} · parmak izi 32 bayt`)
+  console.log(`                 yollar yalnız ${UYGULAMA_YOLLARI.join(' + ')} · parmak izi 32 bayt`)
   console.log('app-ads.txt    : kökte, tek satır + satır sonu, IAB biçimi')
+  console.log(`${KAMPANYA_YOLU.padEnd(15)}: ${KAMPANYA_DOSYASI} (dizin yok → yönlendirmesiz) · iki mağaza bağlantısı ·`)
+  console.log('                 betik/form/dış kaynak yok · kategoriye bağlı değil')
   console.log(`mobil (${EKRAN} px) : kullanılabilir genişlik ${KULLANILABILIR} px; `
     + 'bölünemeyen en uzun belirteç →')
   for (const [ad, uzunluk] of olcumler) {

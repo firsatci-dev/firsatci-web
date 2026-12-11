@@ -8,6 +8,9 @@
         "components": [
           {
             "/": "/esnaf/*"
+          },
+          {
+            "/": "/kampanyalar"
           }
         ]
       }

@@ -108,6 +108,20 @@ sitenin 404 sayfası.
   (200, yönlendirme yok, içerik tipi) ve `.../assetlinks.json`.
 - Test: `npm test` (`test/esnaf.test.mjs` — yol ayrıştırma, kopyalama, DOM kurulumu).
 
+## `/kampanyalar` — derin bağlantı (D14 §3.9.3 MG-DB-1 / -9 / -10, §3.9.4 (b) MG-WEB-1…3)
+
+- **AASA** (`docs/.well-known/apple-app-site-association`) uygulamaya **yalnız** `/esnaf/*` ve `/kampanyalar`
+  yollarını verir (`build.mjs` `UYGULAMA_YOLLARI`). `components` öğelerinde `?` koşulu yok → sorgu dizesi ne olursa
+  olsun (`?sektor=5411` dahil) eşleşir. `/`, `/gizlilik/` ve öteki yollar tarayıcıda kalır. `appIDs` değişmedi.
+- **`assetlinks.json`** aynen korunur (MG-WEB-2; Play App Signing parmak izi ölçümü mobil görevde, D-4).
+- **Sayfa** `docs/kampanyalar.html` → `https://firsatci.app/kampanyalar`: başlık, tek cümle, iki mağaza düğmesi.
+  Kampanya listelemez, sunucuya sormaz; betik / çerez / dış kaynak yok; `?sektor=<kod>` ne olursa olsun aynı dosya.
+  **Dizin değil dosya:** `kampanyalar/index.html` olsaydı Pages `/kampanyalar` → `/kampanyalar/` 301 verirdi
+  (MG-WEB-3 yönlendirme istemez). Menüde yok, başka sayfadan bağlantı yok. `build.mjs` sözleşmeyi üretilen
+  dosyadan ölçer; test: `test/kampanyalar.test.mjs`.
+- Yayın sonrası ölçüm: `curl -sI https://firsatci.app/kampanyalar` (200, `Location` yok) ve
+  `curl -sI 'https://firsatci.app/kampanyalar?sektor=5411'`.
+
 ## `/app-ads.txt` — AdMob yayıncı doğrulaması
 
 `docs/app-ads.txt` (https://firsatci.app/app-ads.txt) tek satırdır; `build.mjs` başındaki `APP_ADS_SATIRI`

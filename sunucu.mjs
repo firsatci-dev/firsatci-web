@@ -3,7 +3,7 @@
  * docs/ için yerel önizleme sunucusu — bağımlılık yok.
  *
  *   node sunucu.mjs            # http://localhost:8000 adresinde yayınlar
- *   node sunucu.mjs --kontrol  # sunucuyu açar, 7 adresi ister, raporlar, kapanır
+ *   node sunucu.mjs --kontrol  # sunucuyu açar, adresleri ister, raporlar, kapanır
  *   PORT=9000 node sunucu.mjs
  *
  * GitHub Pages gibi davranır: /gizlilik → /gizlilik/ → /gizlilik/index.html.
@@ -39,6 +39,8 @@ const sunucu = createServer((istek, yanit) => {
   } else if (!existsSync(dosya) && existsSync(dosya + '/index.html')) {
     yanit.writeHead(301, { Location: yol + '/' }).end()
     return
+  } else if (!existsSync(dosya) && !extname(dosya) && existsSync(dosya + '.html')) {
+    dosya += '.html' // /kampanyalar → kampanyalar.html (yönlendirmesiz 200)
   }
 
   if (!existsSync(dosya) || !statSync(dosya).isFile()) {
@@ -92,6 +94,19 @@ if (process.argv.includes('--kontrol')) {
       const iyi = e.status === 200 && json
       if (!iyi) hata++
       console.log(`  ${iyi ? '✓' : '✗'} ${adres.padEnd(42)} ${e.status}  ${e.headers.get('content-type')}  JSON=${json}`)
+    }
+    // /kampanyalar (MG-DB-10): sorgu ne olursa olsun 200, yönlendirmesiz, aynı gövde, iki mağaza bağlantısı
+    const kGovdeler = []
+    for (const adres of ['/kampanyalar', '/kampanyalar?sektor=5411', '/kampanyalar?sektor=XX']) {
+      const k = await fetch(`http://localhost:${PORT}${adres}`, { redirect: 'manual' })
+      const g = await k.text()
+      kGovdeler.push(g)
+      const iyi = k.status === 200 && /^text\/html/.test(k.headers.get('content-type') || '')
+        && g.includes('apps.apple.com/app/id6759678548')
+        && g.includes('play.google.com/store/apps/details?id=com.firsatci299')
+        && g === kGovdeler[0]
+      if (!iyi) hata++
+      console.log(`  ${iyi ? '✓' : '✗'} ${adres.padEnd(24)} ${k.status}  ${g.length} bayt  yönlendirmesiz, aynı sayfa`)
     }
     // app-ads.txt: kökte, 200, düz metin, tek satır
     const a = await fetch(`http://localhost:${PORT}/app-ads.txt`)
