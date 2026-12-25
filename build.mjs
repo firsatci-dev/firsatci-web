@@ -364,9 +364,12 @@ function kartHtml (ogeler, sev) {
   }).join('') + '</ul>'
 }
 
-/** Mağaza düğmeleri — bağlantı YOK, "yakında". İşaretler görünür kalır. */
+/** Mağaza düğmeleri — madde tam olarak `[Ad](https://…)` ise bağlantı,
+ *  değilse bağlantısız "Yakında" (işaretler görünür kalır). */
 function magazaHtml (ogeler) {
   return '<ul class="magazalar">' + ogeler.map((o) => {
+    const bag = o.match(/^\[([^\[\]]+)\]\((https:\/\/[^()\s]+)\)$/)
+    if (bag) return `<li><a class="magaza" href="${kacirNitelik(bag[2])}"><span class="magaza-ad">${kacir(bag[1])}</span></a></li>`
     let ad = o.replace(new RegExp(`^\\[+\\s*(?:${TUR})\\s*:\\s*`), '')
     ad = ad.replace(/\s*(?:bağlantısı|link)\s*\]+\s*$/, '').trim() || o
     return '<li><span class="magaza" aria-disabled="true">'
